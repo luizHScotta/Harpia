@@ -57,7 +57,7 @@ const RiskAnalysisPanel = ({ aoi, layers, searchResults, municipioId }: RiskAnal
         body: {
           aoi,
           layerData: activeLayers,
-          municipioId: municipioId || "1501402", // Default to Belém
+          municipioId,
           searchResults: searchResults?.map(r => ({
             collection: r.collection,
             datetime: r.datetime,
@@ -129,6 +129,11 @@ const RiskAnalysisPanel = ({ aoi, layers, searchResults, municipioId }: RiskAnal
 
   return (
     <Card className="p-4 space-y-4">
+      <p className="text-xs text-muted-foreground">
+        Análise exploratória baseada em metadados. A IA não mede os pixels das imagens.
+        Não use o relatório como previsão ou alerta oficial.
+        {!municipioId && " Município não confirmado. Indicadores municipais indisponíveis."}
+      </p>
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <AlertTriangle className="h-5 w-5 text-destructive" />
