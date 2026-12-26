@@ -9,8 +9,10 @@ import { Button } from "@/components/ui/button";
 import { Box, Cuboid } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 
+const brazilBounds: [number, number, number, number] = [-74.1, -34, -28.7, 5.5];
+
 // Mapbox token configured
-const MAPBOX_TOKEN = "pk.eyJ1IjoiYW5kcmV3b2J4IiwiYSI6ImNtMWh2MXZ5eDBqNnQyeG9za2R1N2lwc2YifQ.7yCrlwa4nNFKpg2TcQoFQg";
+const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
 interface MapViewProps {
   layers: Layer[];
   onFeatureClick: (data: any) => void;
@@ -45,19 +47,40 @@ const MapView = ({
     if (!mapContainer.current || map.current) return;
     
     console.log("🗺️ Inicializando Mapbox...");
+    if (!MAPBOX_TOKEN?.startsWith("pk.")) {
+      toast.error("Configure VITE_MAPBOX_TOKEN com um token público do Mapbox.");
+      return;
+    }
     mapboxgl.accessToken = MAPBOX_TOKEN;
     
     try {
       map.current = new mapboxgl.Map({
         container: mapContainer.current,
         style: "mapbox://styles/mapbox/dark-v11",
-        center: [-48.5044, -1.4558],
-        zoom: 11,
+        bounds: brazilBounds,
+        fitBoundsOptions: { padding: 24 },
+        renderWorldCopies: false,
         pitch: 0,
         antialias: true
       });
       
       console.log("✅ Mapbox map criado");
+
+      const view = map.current;
+      // Use the viewport aspect ratio so portrait and landscape both fit Brazil.
+      const constrainView = () => {
+        const camera = view.cameraForBounds(brazilBounds, { padding: 24 });
+        if (camera?.zoom != null) view.setMinZoom(Math.max(0, camera.zoom - 0.15));
+      };
+      constrainView();
+      view.on("resize", constrainView);
+      view.on("moveend", () => {
+        const { lng, lat } = view.getCenter();
+        const [west, south, east, north] = brazilBounds;
+        const x = Math.max(west, Math.min(east, lng));
+        const y = Math.max(south, Math.min(north, lat));
+        if (Math.abs(lng - x) + Math.abs(lat - y) > 1e-6) view.setCenter([x, y]);
+      });
 
       // Add navigation controls
       map.current.addControl(new mapboxgl.NavigationControl({
@@ -115,61 +138,21 @@ const MapView = ({
         setMapLoaded(true);
 
         if (map.current) {
-          // Add example polygon for Belém baixadas
-          map.current.addSource("belem-areas", {
-            type: "geojson",
-            data: {
-              type: "FeatureCollection",
-              features: [{
-                type: "Feature",
-                properties: {
-                  name: "Região da Baixada - Fazendinha",
-                  population: 45000,
-                  floodRisk: "Alto",
-                  avgNDVI: 0.35,
-                  avgLST: 32.5,
-                  sanitation: 45
-                },
-                geometry: {
-                  type: "Polygon",
-                  coordinates: [[[-48.52, -1.47], [-48.49, -1.47], [-48.49, -1.44], [-48.52, -1.44], [-48.52, -1.47]]]
-                }
-              }]
-            }
+          const source = "national-borders";
+          map.current.addSource(source, {
+            type: "vector", url: "mapbox://mapbox.country-boundaries-v1"
           });
-          
           map.current.addLayer({
-            id: "belem-areas-fill",
-            type: "fill",
-            source: "belem-areas",
-            paint: {
-              "fill-color": "#1eb8b8",
-              "fill-opacity": 0.2
-            }
+            id: "dim-neighbors", type: "fill", source,
+            "source-layer": "country_boundaries",
+            filter: ["!=", "iso_3166_1", "BR"],
+            paint: { "fill-color": "#050d15", "fill-opacity": 0.78 }
           });
-          
           map.current.addLayer({
-            id: "belem-areas-outline",
-            type: "line",
-            source: "belem-areas",
-            paint: {
-              "line-color": "#1eb8b8",
-              "line-width": 2
-            }
-          });
-
-          map.current.on("click", "belem-areas-fill", e => {
-            if (e.features && e.features[0]) {
-              onFeatureClick(e.features[0].properties);
-            }
-          });
-
-          map.current.on("mouseenter", "belem-areas-fill", () => {
-            if (map.current) map.current.getCanvas().style.cursor = "pointer";
-          });
-          
-          map.current.on("mouseleave", "belem-areas-fill", () => {
-            if (map.current) map.current.getCanvas().style.cursor = "";
+            id: "brazil-outline", type: "line", source,
+            "source-layer": "country_boundaries",
+            filter: ["==", "iso_3166_1", "BR"],
+            paint: { "line-color": "#38cbbf", "line-width": 1.5 }
           });
         }
       });
@@ -186,6 +169,7 @@ const MapView = ({
     return () => {
       console.log("🧹 Limpando mapa...");
       map.current?.remove();
+      map.current = null;
     };
   }, []);
 
@@ -1013,9 +997,10 @@ const MapView = ({
       </div>
       
       {/* Overlay watermark */}
-      <div className="absolute bottom-4 left-4 bg-card/80 backdrop-blur-sm px-3 py-1.5 rounded-md border border-border text-xs text-muted-foreground z-10">
-        <span className="font-semibold">Belém</span> - Monitoramento Geoespacial
-      </div>
+      <Button size="sm" variant="secondary" className="absolute bottom-8 left-4 z-10"
+        onClick={() => map.current?.fitBounds(brazilBounds, { padding: 24, pitch: 0, bearing: 0, duration: 650 })}>
+        Ver Brasil
+      </Button>
 
       {/* Legend */}
       {layers.some(l => l.enabled) && <div className="absolute top-24 right-4 bg-card/95 backdrop-blur-sm p-4 rounded-lg border border-border shadow-elevated max-w-xs py-[20px] mx-0 my-[20px]">
